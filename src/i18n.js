@@ -127,6 +127,8 @@ const zh = {
   updateFailed: '检查失败，请重试',
   updateCheck: '检查更新',
   updateOpen: '打开发布页',
+  updateDialogBody: '当前 v{cur}，最新发布 v{v}（{src}）。安装包和更新日志都在发布页，本 App 不会自动安装。',
+  updateDialogLater: '稍后再说',
   quitApp: '退出快切屏',
   quitHint: '按 ⌘Q 键即可退出',
 
@@ -152,7 +154,6 @@ const zh = {
   presetApplyError: '应用失败：{e}',
   quickSwitchHint: '快速切换：选择场景后 3 秒自动退出',
   autoQuitIn: '{n} 秒后退出',
-  hidePanel: '隐藏到菜单栏',
   presetDeleted: '已删除「{name}」',
   presetDeleteError: '删除失败：{e}',
   presetRenamed: '已改名为「{name}」',
@@ -261,6 +262,8 @@ const en = {
   updateFailed: 'Check failed',
   updateCheck: 'Check for updates',
   updateOpen: 'View release',
+  updateDialogBody: 'Installed v{cur}, latest v{v} ({src}). The installer and release notes are on the release page — this app never installs anything by itself.',
+  updateDialogLater: 'Later',
   quitApp: 'Quit DisplaySwitch',
   quitHint: 'Press ⌘Q to quit',
 
@@ -286,7 +289,6 @@ const en = {
   presetApplyError: 'Could not apply: {e}',
   quickSwitchHint: 'Quick switch: auto-quit 3s after applying',
   autoQuitIn: 'Quit in {n}s',
-  hidePanel: 'Hide to Menu Bar',
   presetDeleted: 'Deleted “{name}”',
   presetDeleteError: 'Could not delete: {e}',
   presetRenamed: 'Renamed to “{name}”',

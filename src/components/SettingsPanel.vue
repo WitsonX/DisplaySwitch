@@ -190,6 +190,23 @@
     </div>
 
     <button class="s-quit" @click="$emit('quit')">{{ $t('quitApp') }}</button>
+
+    <!-- 检查到新版本弹一次对话框：确认那一下才真的开浏览器，不替用户做决定 -->
+    <div v-if="updateDialog" class="upd-mask" @click.self="closeUpdateDialog">
+      <div class="upd-card" role="dialog" aria-modal="true" :aria-label="$t('updateAvailable', { v: updateLatest })">
+        <div class="upd-head">
+          <span class="upd-title">{{ $t('updateAvailable', { v: updateLatest }) }}</span>
+          <button class="upd-x" :aria-label="$t('close')" @click="closeUpdateDialog">×</button>
+        </div>
+        <p class="upd-body">
+          {{ $t('updateDialogBody', { cur: version, v: updateLatest, src: updateSourceName }) }}
+        </p>
+        <div class="upd-foot">
+          <button class="upd-btn" @click="closeUpdateDialog">{{ $t('updateDialogLater') }}</button>
+          <button class="upd-btn upd-btn-go" @click="openReleasePage">{{ $t('updateOpen') }}</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -230,7 +247,10 @@ export default {
       // idle / checking / upToDate / available / none / failed
       updateState: 'idle',
       updateLatest: '',
-      updateUrl: ''
+      updateUrl: '',
+      // 检查结果为 available 时弹一次对话框；updateSource 记录命中的是哪个源
+      updateDialog: false,
+      updateSource: ''
     }
   },
   computed: {
@@ -264,11 +284,22 @@ export default {
     // 绿色版在版本号旁标出构建号（canary-<sha> 去掉前缀），正式版为空不显示
     buildLabel() {
       return this.buildStamp ? `Canary ${this.buildStamp.replace('canary-', '')}` : ''
+    },
+    // 源名是专有名词，两种界面都原样显示
+    updateSourceName() {
+      return this.updateSource === 'github' ? 'GitHub' : 'Gitee'
+    }
+  },
+  watch: {
+    // Esc 收起对话框：面板本身不接 Esc（App 只拦 ⌘ 组合键），所以不会和关面板抢键
+    updateDialog(on) {
+      window[on ? 'addEventListener' : 'removeEventListener']('keydown', this.onDialogKey, true)
     }
   },
   beforeUnmount() {
     // 面板收起会直接卸载组件，确保录入监听不留残留
     if (this.recording) window.removeEventListener('keydown', this.onRecordKey, true)
+    if (this.updateDialog) window.removeEventListener('keydown', this.onDialogKey, true)
   },
   methods: {
     startRename(p) {
@@ -441,6 +472,24 @@ export default {
       this.updateState = res.status
       this.updateLatest = res.latest || ''
       this.updateUrl = res.url || ''
+      if (res.status === 'available') {
+        this.updateSource = res.source || ''
+        this.updateDialog = true
+      }
+    },
+    onDialogKey(e) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      this.closeUpdateDialog()
+    },
+    closeUpdateDialog() {
+      this.updateDialog = false
+    },
+    openReleasePage() {
+      const url = this.updateUrl
+      this.updateDialog = false
+      this.$emit('open-url', url)
     }
   }
 }
@@ -937,5 +986,94 @@ export default {
   color: #ff3b30;
   border-color: rgba(255, 59, 48, 0.35);
   background: rgba(255, 59, 48, 0.05);
+}
+
+/* —— 发现新版本的对话框 ——
+   用 fixed 而不是 absolute：.settings 自己会滚动，absolute 会跟着内容跑，
+   滚到底部时对话框就看不见了。面板窗口即整个视口，所以 fixed 正好铺满。 */
+.upd-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.upd-card {
+  width: min(340px, 100%);
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  text-align: left;
+}
+
+.upd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 12px 0 16px;
+}
+
+.upd-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.upd-x {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--text-2);
+}
+
+.upd-x:hover {
+  background: var(--divider);
+  color: var(--text-1);
+}
+
+.upd-body {
+  padding: 6px 16px 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.upd-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+
+.upd-btn {
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 13px;
+  border-radius: 8px;
+  border: 0.5px solid var(--divider);
+  background: var(--card);
+  color: var(--text-1);
+}
+
+.upd-btn:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.upd-btn-go {
+  color: #fff;
+  border-color: transparent;
+  background: var(--accent);
+}
+
+.upd-btn-go:hover {
+  background: var(--accent);
+  filter: brightness(0.94);
 }
 </style>
