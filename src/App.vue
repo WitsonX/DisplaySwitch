@@ -190,7 +190,7 @@
 
     <div v-if="quickFooter" class="quick-footer">
       <template v-if="countdown > 0">
-        <button class="quick-btn" @click="closePanel">{{ $t('hidePanel') }}</button>
+        <button class="quick-btn" @click="stopCountdown">{{ $t('stayPanel') }}</button>
         <button class="quick-btn quick-quit" @click="quitApp">
           {{ $t('autoQuitIn', { n: countdown }) }}
         </button>
@@ -214,6 +214,10 @@ import Toast from './components/Toast.vue'
 import * as api from './api'
 import appIcon from './assets/app-icon.png'
 import { i18n, t, shortName, setLangPref } from './i18n'
+
+// 快速切换倒数：带参启动当刻就开数 5 秒，选好场景并应用成功后再重置成 3 秒
+const QUICK_LAUNCH_SECONDS = 5
+const QUICK_APPLY_SECONDS = 3
 
 export default {
   name: 'App',
@@ -344,7 +348,7 @@ export default {
     window.addEventListener('keydown', this.onKeydown)
     window.addEventListener('keyup', this.onKeyup)
     // 掉焦点时 keyup 不会补发（比如按着 ⌘ 切了 App），靠 blur 收尾
-    window.addEventListener('blur', this.clearCmdHint)
+    window.addEventListener('blur', this.onWindowBlur)
     if (api.isTauri) {
       // 冷启动带 -quick-switch / -qs：后端已弹窗，这里消费标志进入快速切换形态
       api.quickSwitchLaunched().then((qs) => {
@@ -585,7 +589,8 @@ export default {
         applied = true
       } catch (e) {
         this.showToast(t('applyError', { e }))
-        if (this.quickSwitch) api.setPanelLock(false)
+        // 失败就撤掉倒数：用户要留着面板看错误、重试，不能到点把 App 收掉
+        if (this.quickSwitch) this.stopCountdown()
       }
       await this.load()
       // 只有真切换成功才倒数：失败了还要用户看错误、重试，不该顺手把 App 收掉
@@ -712,6 +717,12 @@ export default {
     clearCmdHint() {
       this.cmdHeld = false
     },
+    // 快速切换里点过「暂不退出」又失了焦：面板自己收进菜单栏，这一轮快速切换也到此为止，
+    // 下次从菜单栏唤出来就是普通面板，不会再因为选个场景就被倒数收走
+    onWindowBlur() {
+      this.clearCmdHint()
+      if (this.quickSwitch && this.countdown === 0) this.quickSwitch = false
+    },
     async applyPreset(p) {
       if (this.switching) return
       this.switching = true
@@ -723,7 +734,7 @@ export default {
         this.startCountdown()
       } catch (e) {
         this.showToast(t('presetApplyError', { e }))
-        if (this.quickSwitch) api.setPanelLock(false)
+        if (this.quickSwitch) this.stopCountdown()
       } finally {
         this.switching = false
       }
@@ -791,11 +802,15 @@ export default {
       this.quickSwitch = true
       this.view = 'main'
       this.load()
+      // 一露面就倒数，不必先选场景；5 秒内没动静就自己退出
+      this.startCountdown(QUICK_LAUNCH_SECONDS)
     },
-    // 应用成功（预设/分辨率/角色）后倒计时 3 秒退出；取消则关面板、程序留在托盘
-    startCountdown() {
-      if (!this.quickSwitch || this.countdown > 0) return
-      this.countdown = 3
+    // 快速切换倒数：启动即从 5 秒走起，应用成功（预设/分辨率/角色）后重置为 3 秒；
+    // 点「暂不退出」、切换失败或关闭面板时由 stopCountdown 收掉
+    startCountdown(seconds = QUICK_APPLY_SECONDS) {
+      if (!this.quickSwitch) return
+      if (this.countdownTimer) clearInterval(this.countdownTimer)
+      this.countdown = seconds
       this.countdownTimer = setInterval(() => {
         this.countdown -= 1
         if (this.countdown <= 0) {

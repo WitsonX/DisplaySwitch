@@ -123,9 +123,10 @@ Rust 侧只有 `src-tauri/src/lang.rs`：一个 `AtomicBool` 生效语言缓存 
 `src/update.js`，纯前端比对，**不引 Tauri updater 插件**，也不自动检测、不后台轮询——只有用户在「关于」里点「检查更新」才联网。
 
 - 两个源各查一次 `releases/latest`：GitHub `WitsonX/DisplaySwitch`、Gitee `Witson/DisplaySwitch`（公开接口、无需 token、都回 CORS 头）。中文界面优先 Gitee、英文优先 GitHub，第一个源不可达就回落第二个；单次请求 8s 超时（`AbortController`）。
-- tag 先过一遍只认版本号字符的正则，再和 `package.json` 的 `version` 比（`v` 前缀、`-beta` 这类后缀不参与比较）。两源都 404 读作「暂无发布版本」、都失败读作「检查失败」，四种结果都只在那一行里显示，不弹窗。
+- tag 先过一遍只认版本号字符的正则，再和 `package.json` 的 `version` 比（`v` 前缀、`-beta` 这类后缀不参与比较）。两源都 404 读作「暂无发布版本」、都失败读作「检查失败」；除「发现新版本」外的结局（正在检查 / 已是最新 / 暂无 / 失败）都只在那一行里显示、不弹窗。
 - **发布页地址由本模块用常量 + tag 自己拼，不采用接口返回的 `html_url`**；tag 已经过白名单正则，所以拼出来的 URL 只可能是我们自己仓库的发布页。
 - 跳转走 Rust 的 `open_url` 命令（`Command::new("open")`）。命令端再收一次口子：只放过 `https://github.com/WitsonX/DisplaySwitch/` 和 `https://gitee.com/Witson/DisplaySwitch/` 两个前缀，其余一律拒绝并返回双语错误（`is_release_page()` 有单元测试，覆盖前缀混淆和 http 降级）。
+- **发现新版即弹对话框**：`checkForUpdate` 回 `available` 时，设置视图上叠一层遮罩对话框（`SettingsPanel.vue` 的 `.upd-mask`）——标题「发现新版本 v…」，正文一句「当前 v{cur}，最新发布 v{v}（Gitee / GitHub），安装包和更新日志都在发布页，本 App 不会自动安装」，页脚两枚按钮「稍后再说」/「打开发布页」。只有点后者才 `$emit('open-url')`：打开浏览器这一下始终要用户确认。遮罩、右上角 ×、Esc 三种收起方式都不改状态，行内那行照旧显示「发现新版本 v…」、按钮变「打开发布页」，收起后还能从行内再开一次。遮罩用 `position: fixed` 不用 absolute——`.settings` 自己会滚动，absolute 会跟着内容跑，滚到底就看不见弹层了。
 - 发现新版后按钮变成「打开发布页」，不再触发检查；想重查一次，关掉面板重开即可（`v-if` 会销毁设置视图，状态回到「未检查」）。
 - 「关于」最底下是一行居中的元信息：两组「标签 + 链接」并排、中间一道竖线（项目主页 GitHub · Gitee 镜像｜ 反馈建议 GitHub · Gitee 镜像），链接只写站点名，「国内镜像」挪到下面单独一句说明里；那句只在中文界面渲染，对英文使用者不构成信息。两组放得下就一行、放不下按组折行（单屏时窗口只有 380px），所以行数不写死。这行与「更新」那行各管各的，更新的状态机（未检查 / 检查中 / 已是最新 / 发现新版）仍在自己那行里。链接走同一条 `open_url`：地址在 `src/update.js` 的 `REPO_LINKS` 里拼，和检查更新共用同一组 owner/repo 常量，换账号只改一处。主页那两条必须带尾斜杠——白名单前缀是带斜杠的，裸仓库名匹配不上会被拒。
 
@@ -148,8 +149,9 @@ open -a DisplaySwitch --args -quick-switch   # 等价短参 -qs
 - **参数只认两个 token**：`QUICK_SWITCH_ARGS = ["-quick-switch", "-qs"]`（`src-tauri/src/lib.rs:33`），`run()` 在建 Builder 之前扫 `std::env::args_os()`，命中就把 `QUICK_SWITCH` 这枚 `AtomicBool` 置位。技术标识用英文：中文参数要穿过 AppleScript/剪贴板/便签几层编码，不值得为省两个字母冒险。
 - **取一次即失效**：前端 `mounted` 调 `quick_switch_launched`，`QUICK_SWITCH.swap(false)` 读出并清零；为真时后端顺手 `show_quick_switch`——按当前屏数定宽（单屏 380，多屏 600）、在主屏居中弹出（托盘弹出有托盘坐标当锚点，这里没有，居中最好找），再 `show` + `set_focus`。所以只有那一次冷启动会进快速切换，之后任何唤出都是普通面板。
 - **已在托盘驻留时带参启动只是唤出**：`tauri-plugin-single-instance` 让第二个进程把 argv 转交首个实例后自行 `exit(0)`；回调里命中快速切换参数才 `show_panel`，不进快速切换、不倒计时。macOS 上它靠 `/tmp/com_displayswitch_app_si.sock`（bundle id 的点换成下划线）认已有实例，因此 dev 裸二进制和 `/Applications` 里那份会互相认出来——同时开着两边时，后起的那个直接退。
-- **应用后才起倒数**：`pushDraft` / `applyPreset` 成功 `load()` 之后调 `startCountdown()`，3 秒到点走 `quit_app`；重复点场景不会重置倒数（`countdown > 0` 直接 return），切换失败则不起倒数、只报错。
-- **倒数期间不许面板跑掉**：displayplacer 重排显示器会让面板瞬间失焦，原本的「失焦即隐藏」会把倒计时连同取消入口一起收走。所以点下场景之前先 `set_panel_lock(true)`，`stopCountdown()`（倒数走完、点「隐藏到菜单栏」、切换失败）时解锁。底部那行只在 `quickSwitch && view === 'main'` 出现：有倒数时是两枚按钮——「隐藏到菜单栏」收面板留在托盘，「N 秒后退出」把倒数挂在真正会执行退出的那枚上；没倒数时只是一行说明文字。Toast 靠 `raised` 上移到 58px，不压住倒数。
+- **一露面就倒数**：`enterQuickSwitch` 里直接 `startCountdown(5)`（`QUICK_LAUNCH_SECONDS`），用户在 5 秒内没动静就 `quit_app`，不必先选场景。真正切过一次则把倒数重置为 3 秒（`QUICK_APPLY_SECONDS`），留出看 Toast 的时间；因此 `startCountdown(seconds)` 每次都会先清掉旧定时器再重开，不做「已在倒数就跳过」。切换失败则 `stopCountdown()` 撤掉倒数、只报错——用户还要看错误重试，不能到点把 App 收掉。
+- **倒数期间不许面板跑掉**：displayplacer 重排显示器会让面板瞬间失焦，原本的「失焦即隐藏」会把倒计时连同取消入口一起收走。所以点下场景之前先 `set_panel_lock(true)`，`stopCountdown()`（倒数走完、点「暂不退出」、切换失败、关面板）时解锁。启动那 5 秒不上锁：还没动显示器，面板真失焦就照常收起，倒数到点自己退出。
+- **两个按钮：退出 / 暂不退出**：底部那行只在 `quickSwitch && view === 'main'` 出现。有倒数时是两枚按钮：「暂不退出」只走 `stopCountdown()`——撤掉倒数、解锁，面板留在屏幕上让用户接着看/选，不当场收起；之后面板一失焦就照常「失焦即隐藏」收进菜单栏，`onWindowBlur` 顺手把 `quickSwitch` 清掉，所以下次从菜单栏唤出来是普通面板，不会选个场景又被倒数收走。「N 秒后退出」则直接 `quit_app`，数字挂在真正会执行退出的那枚上；没倒数时只是一行说明文字（选场景后仍会 3 秒退出）。Toast 靠 `raised` 上移到 58px，不压住倒数。
 
 ## 图标
 
